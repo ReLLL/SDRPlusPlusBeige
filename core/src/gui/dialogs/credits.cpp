@@ -1,14 +1,14 @@
 #include <gui/dialogs/credits.h>
 #include <imgui.h>
 #include <gui/icons.h>
+#include <gui/style.h>
 #include <config.h>
 
 namespace credits {
     ImFont* bigFont;
 
     void init() {
-        // TODO: Have a font manager instead
-        bigFont = ImGui::GetIO().Fonts->AddFontFromFileTTF(((std::string)(ROOT_DIR "/res/fonts/Roboto-Medium.ttf")).c_str(), 128.0f);
+                
     }
 
     void show() {
@@ -16,7 +16,7 @@ namespace credits {
         ImGui::OpenPopup("Credits");
         ImGui::BeginPopupModal("Credits", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove);
 
-        ImGui::PushFont(bigFont);
+        ImGui::PushFont(style::hugeFont);
         ImGui::Text("SDR++    ");
         ImGui::PopFont();
         ImGui::SameLine();
