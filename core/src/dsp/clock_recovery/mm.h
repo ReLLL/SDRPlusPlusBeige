@@ -178,7 +178,7 @@ namespace dsp::clock_recovery {
         }
 
         dsp::multirate::PolyphaseBank<float> interpBank;
-        loop::PhaseControlLoop<double, false> pcl;
+        loop::PhaseControlLoop<float, false> pcl;
 
         double _omega;
         double _omegaGain;
