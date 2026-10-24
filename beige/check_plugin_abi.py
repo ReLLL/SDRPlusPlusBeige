@@ -22,13 +22,15 @@ source.write_text(r'''
 #include <signal_path/sink.h>
 #include <radio_interface.h>
 int main() {
-    printf("%zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %d %d %d\n",
+    printf("%zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %d %d %d %zu %zu\n",
         sizeof(ImGui::WaterFall), sizeof(ImGui::WaterfallVFO), sizeof(MainWindow),
         sizeof(ModuleManager::Instance), sizeof(SinkManager::Stream),
         offsetof(ImGui::WaterFall, vfos), offsetof(ImGui::WaterFall, selectedVFO),
         offsetof(ImGui::WaterFall, onFFTRedraw), offsetof(ImGui::WaterFall, fftAreaMin),
         offsetof(ImGui::WaterFall, afterWaterfallDraw), RADIO_IFACE_CMD_GET_SQUELCH_ENABLED,
-        RADIO_IFACE_CMD_SET_SQUELCH_ENABLED, RADIO_IFACE_CMD_ADD_TO_AFCHAIN);
+        RADIO_IFACE_CMD_SET_SQUELCH_ENABLED, RADIO_IFACE_CMD_ADD_TO_AFCHAIN,
+        sizeof(dsp::routing::Merger<dsp::stereo_t>),
+        sizeof(dsp::routing::Merger<dsp::stereo_t>::SecondaryStream<dsp::stereo_t>));
 }
 ''')
 results = {}

@@ -50,7 +50,7 @@ void SinkManager::Stream::start() {
         return;
     }
 
-    merger.start();
+    merger.startManaged();
     splitter.start();
     beige::rewind::start(this);
     volumeAjust.start();
@@ -63,7 +63,7 @@ void SinkManager::Stream::stop() {
         return;
     }
     splitter.stop();
-    merger.stop();
+    merger.stopManaged();
     beige::rewind::stop(this);
     volumeAjust.stop();
     sink->stop();
@@ -199,6 +199,9 @@ void SinkManager::unregisterStream(std::string name) {
     onStreamUnregister.emit(name);
     SinkManager::Stream* stream = streams[name];
     stream->stop();
+    // Old plugins can destroy a never-started Stream using an inline destructor.
+    // Retire host-owned readers here while both stream and producer still exist.
+    stream->merger.unbindAll();
     beige::rewind::remove(stream);
     delete stream->sink;
     streams.erase(name);

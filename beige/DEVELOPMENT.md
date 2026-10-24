@@ -68,6 +68,8 @@ Desktop shutdown stops reception and the IQ frontend, destroys consumer modules 
 
 TETRA intentionally keeps its audio conversion/resampling chain alive while disabled so it can resume. Its destructor must explicitly stop those blocks after unregistering its listening stream, before their output stream mutexes are destroyed. A base `block` destructor runs too late for member-owned outputs.
 
+Audio merger readers now have core-owned lifetime tracking and are joined before unbind or owner destruction, including never-started streams. Read [AUDIO-LIFETIME.md](AUDIO-LIFETIME.md) before changing this path. Imported plugins carry private old virtual methods: host stream control must use `startManaged/stopManaged`, and unregister must retire readers while the producer still exists. Preserve object layouts and the legacy-vtable regression.
+
 ## HAM band toolbar
 
 The saved HAM/Broadcast/Utility selector now precedes the shortcuts. Read [BAND-PRESETS.md](BAND-PRESETS.md) for the new catalogs, palette families, regional assumptions and checks. The following HAM behavior remains unchanged.

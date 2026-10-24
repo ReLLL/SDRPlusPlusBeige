@@ -1,5 +1,17 @@
 # Beige validation
 
+## Normal-Quit audio merger crash (October 24, 1.3.49)
+
+The supplied 1.3.48 report is a normal Quit after a long session. Main is destroying DAB's audio producer while `merger.rd` aborts in a mutex lock. A gated merger reproducer triggers the same `mutex lock failed: Invalid argument` abort by releasing its reader after owner destruction. The regression fails on the old implementation because a never-started merger does not stop/join its reader. Six short correctly configured DAB-only exits on the old host pass; they do not reproduce the long-session timing. Initial trials that omitted the private DAB binary are excluded from this evidence.
+
+Readers now have host-owned joinable lifetimes, including never-started/unbound inputs. Input-list and wake-state synchronization are explicit, and each input queue is bounded at 65,536 samples. Host unregister retires readers before producer destruction. The first candidate exposed a legacy-plugin restart issue: DAB contains private copies of old merger virtual methods. Managed nonvirtual host start/stop and an explicit current processing loop bypass those methods. See [AUDIO-LIFETIME.md](AUDIO-LIFETIME.md).
+
+All 32 CTests pass, including lifetime/AddressSanitizer, bounded backlog, ten ordinary stop/start cycles and legacy-vtable bypass. The original gated abort reproducer exits zero after correction. The ABI comparison includes unchanged merger and secondary-stream sizes, alongside the existing public layout/offset checks; packaged signatures, Python/Ruff and whitespace checks pass. Eight packaged exits with the exact unchanged imported DAB binary pass, alternating disabled/never-started and enabled audio. Enabled cases verify 16 advancing audio phases across restarts. Existing early-exit checks and six alternating TETRA shutdowns pass.
+
+The final packaged actual-tone IQ replay test passes with zero steady tone underruns, frequency/time navigation, Recorder live isolation and storage/boundary recovery. Audio rewind again exports finite, nonzero stereo 30/60-second WAVs and continues playback after RF stops. An earlier invocation used unsupported audio-smoke arguments; its result is excluded and the corrected invocation passes.
+
+Installed 1.3.49 loads all 39 normal-profile instances, receives RTL-SDR IQ/audio through three receiver stop/start cycles, and preserves tuning. The native macOS application-menu Quit then exits zero. All 137 checked preference/plugin/resource files remain unchanged, including the DAB binary. Beige is closed after testing. Private evidence, build logs and installation receipt: `/tmp/beige-shutdown-qa-20261024/`. These bounded checks do not establish unlimited-session or every-plugin crash freedom.
+
 ## Band categories (October 23, 1.3.48)
 
 Installed 1.3.48 adds the saved HAM/Broadcast/Utility selector before the band buttons. HAM retains its original colors and ranges; Broadcast has 17 copper/amber presets and Utility has 16 steel-blue/teal presets. Category changes preserve frequency, modulation, tuning mode and active IQ replay. Band clicks still center the selected range without changing free/center mode. Receive-window scope and primary references are in [BAND-PRESETS.md](BAND-PRESETS.md).
