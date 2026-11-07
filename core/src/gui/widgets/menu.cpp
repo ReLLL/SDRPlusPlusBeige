@@ -4,6 +4,18 @@
 #include <gui/style.h>
 #include "gui/menus/display.h"
 #include <core.h>
+#include "section_colors.h"
+
+namespace {
+const beige::sectioncolors::Colors& sectionColors(const char* title) {
+    static std::map<uint64_t, beige::sectioncolors::Colors> colors;
+    const auto hash = beige::sectioncolors::hash(title);
+    const auto found = colors.find(hash);
+    if (found != colors.end()) return found->second;
+    if (colors.size() >= MAX_MENU_COUNT) colors.clear();
+    return colors.emplace(hash, beige::sectioncolors::fromHash(hash)).first->second;
+}
+}
 
 Menu::Menu() {
 }
@@ -28,12 +40,18 @@ void Menu::removeEntry(std::string name) {
 
 bool Menu::draw(bool updateStates) {
 
-    static auto CollapsingHeader = [](const char *chname) -> bool {
+    static auto CollapsingHeader = [](const char *chname, float width) -> bool {
         auto &style = ImGui::GetStyle();
         auto fp = style.FramePadding;
         style.FramePadding.y += displaymenu::phoneLayout ? style::baseFont->FontSize/3.0 : 0;
-//        auto rv = ImGui::CollapsingHeader(chname, ImGuiTreeNodeFlags_FramePadding);
-        auto rv = ImGui::CollapsingHeader(chname);
+        const auto& colors = sectionColors(chname);
+        const auto position = ImGui::GetCursorScreenPos();
+        const float gutter = ImGui::GetCurrentWindow()->WorkRect.Max.x;
+        if (displaymenu::colorSidebarHeaders && gutter < position.x + width) {
+            ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(gutter, position.y),
+                ImVec2(position.x + width, position.y + ImGui::GetFrameHeight()), ImGui::GetColorU32(colors.normal));
+        }
+        auto rv = beige::sectioncolors::header(chname, colors, displaymenu::colorSidebarHeaders);
         style.FramePadding = fp;
         return rv;
     };
@@ -67,7 +85,7 @@ bool Menu::draw(bool updateStates) {
             style::beginDisabled();
             ImRect orignalRect = window->WorkRect;
 
-            CollapsingHeader((draggedMenuName + "##sdrpp_main_menu_dragging").c_str());
+            CollapsingHeader((draggedMenuName + "##sdrpp_main_menu_dragging").c_str(), menuWidth);
 
             if (items[draggedOpt.name].inst != NULL) {
                 window->WorkRect = orignalRect;
@@ -115,7 +133,7 @@ bool Menu::draw(bool updateStates) {
 
         // Draw menu header and menu content. There is a lot of boilerplate because the checkbox has to be drawn before the menu, TODO: fix
         if (updateStates) { ImGui::SetNextItemOpen(opt.open); }
-        if (CollapsingHeader((opt.name + "##sdrpp_main_menu").c_str())) {
+        if (CollapsingHeader((opt.name + "##sdrpp_main_menu").c_str(), menuWidth)) {
             if (item.inst != NULL) {
                 window->WorkRect = orginalRect;
                 ImVec2 pos = ImGui::GetCursorPos();
@@ -208,7 +226,7 @@ bool Menu::draw(bool updateStates) {
         ImVec2 posMax = ImVec2(posMin.x + menuWidth, posMin.y + ImGui::GetFrameHeight());
         style::beginDisabled();
         ImRect orignalRect = window->WorkRect;
-        CollapsingHeader((draggedMenuName + "##sdrpp_main_menu_dragging").c_str());
+        CollapsingHeader((draggedMenuName + "##sdrpp_main_menu_dragging").c_str(), menuWidth);
         if (items[draggedOpt.name].inst != NULL) {
             window->WorkRect = orignalRect;
             ImVec2 pos = ImGui::GetCursorPos();

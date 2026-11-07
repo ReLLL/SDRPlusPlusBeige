@@ -1,6 +1,7 @@
 #include <gui/menus/source.h>
 #include <imgui.h>
 #include <gui/gui.h>
+#include <recording/recording.h>
 #include <core.h>
 #include <gui/style.h>
 #include <signal_path/signal_path.h>
@@ -97,6 +98,7 @@ namespace sourcemenu {
     }
 
     void selectSource(std::string name) {
+        if (!beige::recording::allow(beige::recording::Change::Spectrum)) return;
         // If there is no source, give up
         if (sources.empty()) {
             sourceId = 0;
@@ -324,6 +326,12 @@ namespace sourcemenu {
         float lineHeight = ImGui::GetTextLineHeightWithSpacing();
         float spacing = lineHeight - ImGui::GetTextLineHeight();
         bool running = gui::mainWindow.sdrIsRunning();
+        const bool recording = beige::recording::active();
+        if (recording) {
+            ImGui::TextDisabled("Source settings locked while recording");
+            if (ImGui::SmallButton("Stop recording to edit...")) beige::recording::allow(beige::recording::Change::Spectrum);
+            ImGui::BeginDisabled();
+        }
 
         if (running) { style::beginDisabled(); }
 
@@ -416,6 +424,7 @@ namespace sourcemenu {
         if (running) { style::endDisabled(); }
 
         ImGui::Text("Operator Callsign");
+        if (recording) ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::FillWidth();
         if (ImGui::InputText("##_my_callsign", operatorCallsignRaw, 12)) {

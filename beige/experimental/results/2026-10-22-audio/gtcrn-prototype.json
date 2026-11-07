@@ -1393,6 +1393,6 @@
     }
   ],
   "runtime": "1.19.2",
-  "model": "<local-home>/pro/oss/gtcrn/stream/onnx_models/gtcrn_simple.onnx",
+  "model": "<local path>/gtcrn/stream/onnx_models/gtcrn_simple.onnx",
   "limits": "Python/NumPy/ORT streaming prototype; no native receiver or live listening qualification"
 }

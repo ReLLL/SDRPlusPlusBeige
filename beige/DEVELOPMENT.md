@@ -22,6 +22,8 @@ Fetch `brown/master` and `upstream/master`, inspect their changes, merge deliber
 
 ## Renderer
 
+Display > Color sidebar headers defaults on when no `colorSidebarHeaders` preference exists. Turning it off restores the current theme's headers, including Debug; the choice persists across launches. When enabled, sidebar section backgrounds use a fixed 64-bit hash of visible UTF-8 header text, excluding ImGui's hidden `##` suffix. The hash selects hue across the full color wheel, saturation and brightness; the same name stays the same color across restarts, reordering, built-ins, plugins and drag previews. Automatic black/white text selection and constrained hover/pressed shades preserve at least 4.5:1 contrast. Colors are cached outside the exported Menu layout, with a bounded cache. Style overrides cover only the header; plugin controls retain their theme. Record/Stop/Saving use red tones with white text independently of the sidebar preference.
+
 `spectrum_history.h` holds 64 slices of 4,096 peak-preserving bins, about 1 MiB of fixed storage. Slice spacing is at least 100 ms, giving up to 6.3 seconds of history. The front slice refreshes on every FFT. A frozen slice enters at depth zero when captured. Its timestamp then stays fixed. Retuning, span changes, resizing, source start and long gaps clear stale history.
 
 `spectrum_3d.cpp` draws every retained time slice. Front resolution follows the pane width up to 4,096 intervals, then decreases with distance to 2,048, 1,024 and 512. Adjacent strips share vertices and join grids without cracks. The complete cached mesh stays below the 16-bit index limit, including its front face and outline. The FFT path allocates no history buffers.
@@ -31,6 +33,8 @@ Topology and colors rebuild only when FFT history, dimensions, palette or levels
 New state lives outside the exported WaterFall object, preserving its size and member offsets. This matters because Brown plugins read public waterfall fields. `check_plugin_abi.py` compares sizes and offsets against the installed Brown reference. It does not establish compatibility with every future plugin or hardware API.
 
 ## Build and package
+
+Version 1.3.57 uses the beige ceramic, copper/graphite 3D RF antenna icon. [Artwork, asset sizes and generation prompts](artwork/README.md) document its master and exports. The macOS packager derives the ICNS from `root/res/icons/sdrpp.macos.png`; the runtime/About logo uses `root/res/icons/sdrpp.png`. Custom profile resource folders need a backed-up update of those icon assets, preserving band plans and other resources.
 
 `bash beige/build-macos.sh` builds, runs history tests, checks the ABI, installs into the local staging folder and packages the app. New core and supported stock modules are compiled together. Missing hardware modules can be carried over from the installed Brown app, with their dependency closure bundled into Beige. Imported hardware modules still require tests with their actual devices.
 

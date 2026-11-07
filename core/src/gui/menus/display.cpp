@@ -17,6 +17,7 @@ namespace displaymenu {
     bool showFFT = true;
     bool showFFTShadows = true;
     bool showMicHistogram = false;
+    bool colorSidebarHeaders = true;
     bool fullWaterfallUpdate = true;
     bool showBattery = true;
     bool showClock = true;
@@ -104,6 +105,23 @@ namespace displaymenu {
     }
 
     void init() {
+        colorSidebarHeaders = core::configManager.conf.value("colorSidebarHeaders", true);
+        httpdebug::procfs::registerEndpoint("/display/view", [] {
+            return json{{"bandwidth", gui::waterfall.getViewBandwidth()}, {"offset", gui::waterfall.getViewOffset()},
+                {"center", gui::waterfall.getCenterFrequency()}, {"whole_bandwidth", gui::waterfall.getBandwidth()}}.dump();
+        }, [](const std::string& value) {
+            try {
+                const auto v = json::parse(value);
+                if (v.contains("bandwidth")) {
+                    const double bw = v.at("bandwidth");
+                    if (std::isfinite(bw) && bw >= 1000 && bw <= gui::waterfall.getBandwidth()) gui::waterfall.setViewBandwidth(bw);
+                }
+                if (v.contains("offset")) {
+                    const double offset = v.at("offset");
+                    if (std::isfinite(offset)) gui::waterfall.setViewOffset(offset);
+                }
+            } catch (const std::exception&) {}
+        }, httpdebug::procfs::Type::String);
         gui::waterfall.setSpectrum3D(core::configManager.conf.value("spectrum3D", true));
         httpdebug::procfs::registerEndpoint("/display/spectrum3d", []() {
             return gui::waterfall.getSpectrum3D() ? "true" : "false";
@@ -261,6 +279,11 @@ namespace displaymenu {
         if (ImGui::RadioButton("3D spectrum##beige", gui::waterfall.getSpectrum3D())) { setSpectrum3D(true); }
         ImGui::SameLine();
         if (ImGui::RadioButton("2D spectrum##beige", !gui::waterfall.getSpectrum3D())) { setSpectrum3D(false); }
+        if (ImGui::Checkbox("Color sidebar headers", &colorSidebarHeaders)) {
+            core::configManager.acquire();
+            core::configManager.conf["colorSidebarHeaders"] = colorSidebarHeaders;
+            core::configManager.release(true);
+        }
         if (ImGui::Checkbox("Small screen / thick fingers##_sdrpp", &phoneLayout)) {
             core::configManager.acquire();
             core::configManager.conf["smallScreen"] = phoneLayout;

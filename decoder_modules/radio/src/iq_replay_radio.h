@@ -2,6 +2,7 @@
 #include "demod.h"
 #include "radio_interface.h"
 #include <iq_replay/replay.h>
+#include <iq_replay/audio_effect.h>
 #include <dsp/channel/rx_vfo.h>
 #include <dsp/chain.h>
 #include <dsp/filter/deephasis.h>
@@ -49,6 +50,8 @@ private:
         dsp::filter::Deemphasis<dsp::stereo_t> deemphasis;
         dsp::tap<float> taps{};
         dsp::sink::Handler<dsp::stereo_t> sink;
+        beige::iqreplay::AudioEffectSession audioEffect;
+        std::vector<dsp::stereo_t> processedAudio;
         std::atomic<bool> stopping{false};
         std::atomic<double> requestedOffset{0};
         double capturedCenter = 0, capturedRate = 0, filterBandwidth = 0;
@@ -79,7 +82,8 @@ private:
         }
         Pipeline(const std::string& receiver, const beige::iqreplay::State& s, int mode,
             double bandwidth, double audioRate, bool highPass, double tau, const json& settings)
-            : name(receiver), revision(s.revision) {
+            : name(receiver), revision(s.revision),
+              audioEffect(receiver, mode, audioRate >= 8000 && audioRate <= 192000 ? int(audioRate) : 0) {
             if (!std::isfinite(audioRate) || audioRate < 8000 || audioRate > 192000 || !s.cursor ||
                 !std::isfinite(bandwidth) || bandwidth <= 0 || bandwidth > s.cursor.rate)
                 throw std::invalid_argument("Unsupported replay rate or bandwidth.");
@@ -108,7 +112,9 @@ private:
             chain.addBlock(&deemphasis, tau > 0 && demod->getDeempAllowed());
             sink.init(chain.out, [](dsp::stereo_t* data, int count, void* ctx) {
                 auto* self = static_cast<Pipeline*>(ctx);
-                beige::iqreplay::audio(self->name, self->revision, data, size_t(count), self->outputRate);
+                self->audioEffect.process(data, count, self->processedAudio);
+                if (!self->processedAudio.empty())
+                    beige::iqreplay::audio(self->name, self->revision, self->processedAudio.data(), self->processedAudio.size(), self->outputRate);
             }, this);
             try {
             started = true;

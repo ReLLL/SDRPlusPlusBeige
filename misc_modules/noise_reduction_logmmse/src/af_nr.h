@@ -78,7 +78,7 @@ namespace dsp {
 //        FILE *dumpIn = nullptr;
 
         AFNR_OMLSA_MCRA() : nrIn("OMLSA_IN"), nrOut("OMLSA_OUT") {
-            static int _cnt = 0;
+            static std::atomic<int> _cnt{0};
             instanceCount = _cnt++;
 #ifdef __linux__
             char fname[256];

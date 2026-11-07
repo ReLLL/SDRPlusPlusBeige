@@ -22,6 +22,8 @@
 #include "neural_clarity.h"
 #endif
 #include <http_debug_server.h>
+#include <iq_replay/replay.h>
+#include "replay_audio_nr.h"
 
 using namespace ImGui;
 
@@ -42,6 +44,7 @@ class NRModule : public ModuleManager::Instance {
 
     std::unordered_map<std::string, std::shared_ptr<dsp::AFNRLogMMSE>> afnrProcessors;      // instance by radio name.
     std::unordered_map<std::string, std::shared_ptr<dsp::AFNR_OMLSA_MCRA>> afnrProcessors2; // instance by radio name.
+    std::unordered_map<std::string, std::shared_ptr<dsp::ReplayNRStats>> replayStats;
 #ifdef BEIGE_NEURAL_AUDIO
     std::unordered_map<std::string, std::shared_ptr<dsp::NeuralVoiceNR>> neuralProcessors;
 #endif
@@ -226,7 +229,26 @@ private:
         neuralProcessors[instanceName] = neural;
         core::modComManager.callInterface(instanceName, RADIO_IFACE_CMD_ADD_TO_AFCHAIN, neural.get(), nullptr);
 #endif
+        auto stats = std::make_shared<dsp::ReplayNRStats>();
+        replayStats[instanceName] = stats;
+        beige::iqreplay::registerAudioEffect(instanceName, this,
+            [afnromlsa, stats
+#ifdef BEIGE_NEURAL_AUDIO
+            , neural
+#endif
+            ](int mode, int rate) {
+                return std::make_unique<dsp::ReplayAudioNR>(mode, rate, afnromlsa, stats
+#ifdef BEIGE_NEURAL_AUDIO
+                    , neural
+#endif
+                );
+            });
         const std::string endpoint = "/modules/noise_reduction_logmmse/" + name + "/audio/" + instanceName;
+        httpdebug::procfs::registerEndpoint(endpoint + "/replay", [stats]() {
+            return json{{"method", stats->method.load()}, {"status", stats->status.load()},
+                {"input_frames", stats->inputFrames.load()}, {"output_frames", stats->outputFrames.load()},
+                {"cpu", stats->cpu.load()}, {"apple_fft", stats->appleFFT.load()}}.dump();
+        }, nullptr, httpdebug::procfs::Type::String);
         httpdebug::procfs::registerEndpoint(endpoint + "/nr2", [afnromlsa]() { return afnromlsa->allowed ? "true" : "false"; },
             [this, instanceName](const std::string& value) { setAudioNR2(instanceName, value == "true" || value == "1"); }, httpdebug::procfs::Type::Bool);
         httpdebug::procfs::registerEndpoint(endpoint + "/nr2_cpu", [afnromlsa]() { return std::to_string(afnromlsa->cpuMeter.percent.load()); }, nullptr, httpdebug::procfs::Type::String);
@@ -250,8 +272,10 @@ private:
     }
 
     void detachAFFromRadio(const std::string& instanceName) {
+        beige::iqreplay::removeAudioEffect(instanceName, this);
+        replayStats.erase(instanceName);
         const std::string endpoint = "/modules/noise_reduction_logmmse/" + name + "/audio/" + instanceName;
-        for (const auto* suffix : {"/nr2", "/nr2_cpu", "/scaling", "/neural", "/neural_cpu", "/neural_status", "/detail", "/syllables", "/voice_lift"}) httpdebug::procfs::unregister(endpoint + suffix);
+        for (const auto* suffix : {"/replay", "/nr2", "/nr2_cpu", "/scaling", "/neural", "/neural_cpu", "/neural_status", "/detail", "/syllables", "/voice_lift"}) httpdebug::procfs::unregister(endpoint + suffix);
 #ifdef BEIGE_NEURAL_AUDIO
         auto neural = neuralProcessors.find(instanceName);
         if (neural != neuralProcessors.end()) {
@@ -479,13 +503,18 @@ private:
         }
 
         for (auto [k, v] : afnrProcessors2) {
+            const auto replay = beige::iqreplay::state();
+            const bool replaying = replay.replaying && replay.receiver == k;
+            const auto stats = replayStats.at(k);
             bool audioNR2 = v->allowed.load();
             if (ImGui::Checkbox(("Audio NR2 " + k + "##_radio_omlsa_nr_" + k).c_str(), &audioNR2)) setAudioNR2(k, audioNR2);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Audio noise reduction. RAW bypasses audio effects;\nprocessing resumes automatically when an audio mode returns.");
             ImGui::SameLine();
-            ImGui::Text("Scaling: %0.01fx", v->displayedScaling.load());
-            if (v->allowed && v->cpuMeter.percent.load() >= 0) {
-                ImGui::TextDisabled("%.1f%% cpu", v->cpuMeter.percent.load());
+            ImGui::Text("Scaling: %0.01fx", replaying ? stats->scaling.load() : v->displayedScaling.load());
+            const float nr2CPU = replaying ? stats->cpu.load() : v->cpuMeter.percent.load();
+            if (v->allowed && replaying && stats->status < 0) ImGui::TextDisabled("Unavailable; bypassed");
+            else if (v->allowed && nr2CPU >= 0) {
+                ImGui::TextDisabled("%.1f%% cpu%s", nr2CPU, replaying ? " | IQ replay" : "");
             }
 #ifdef BEIGE_NEURAL_AUDIO
             auto neural = neuralProcessors.at(k);
@@ -493,10 +522,13 @@ private:
             if (ImGui::Checkbox(("Neural Voice NR " + k + "##neural_" + k).c_str(), &voice)) setNeural(k, voice);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Local GTCRN speech reduction with automatic voice-level recovery.\nEnabling selects it instead of Audio NR2 for this radio.\nCW, RAW and WFM bypass it. For USB/LSB digital signals, leave it off.\nCPU SIMD and optional Apple FFT; portable FFT fallback.");
             if (voice) {
+                const int status = replaying ? stats->status.load() : neural->status.load();
+                const float cpu = replaying ? stats->cpu.load() : neural->cpuMeter.percent.load();
+                const bool apple = replaying ? stats->appleFFT.load() : neural->appleFFT.load();
                 if (!neural->voiceMode) ImGui::TextDisabled("Bypassed for this mode");
-                else if (neural->status < 0) ImGui::TextDisabled("Unavailable; bypassed");
-                else if (neural->cpuMeter.percent.load() >= 0) ImGui::TextDisabled("%.1f%% cpu | %s", neural->cpuMeter.percent.load(),
-                    neural->appleFFT ? "CPU SIMD + Apple FFT" : "CPU SIMD + FFTW");
+                else if (status < 0) ImGui::TextDisabled("Unavailable; bypassed");
+                else if (cpu >= 0) ImGui::TextDisabled("%.1f%% cpu | %s%s", cpu,
+                    apple ? "CPU SIMD + Apple FFT" : "CPU SIMD + FFTW", replaying ? " | IQ replay" : "");
                 else ImGui::TextDisabled("Starting voice reduction...");
                 ImGui::Indent();
                 for (auto [label, flag, tip] : std::initializer_list<std::tuple<const char*, unsigned, const char*>>{

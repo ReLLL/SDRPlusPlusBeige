@@ -11,7 +11,7 @@
   "native_latency_ms": 38.791666666666664,
   "profiler": "Eight-second final 1.3.22 capture; verified PID, package/module paths and vmmap; expected NeuralVoiceNR, State::frame, Ort::Run and FFT frames symbolicated",
   "listening_acceptance": "Pending operator comparison for new audio reducer; earlier Baseband acceptance remains separate",
-  "installation_backup": "<local-home>/pro/sdrpp-beige/build-beige/installed-before-1.3.22.app.backup-20261022T063244128341Z",
+  "installation_backup": "<local build directory>/installed-before-1.3.22.app.backup-20261022T063244128341Z",
   "normal_startup": "Ready, HTTP disabled, latest saved 17.185 MHz AM and 2D retained; neural off",
   "qa_shutdown": "Both isolated receivers exited zero"
 }

@@ -2,6 +2,10 @@
 
 Read when: changing Audio NR2, neural voice NR, audio CPU/scaling labels, model packaging or audio-rate conversion.
 
+## IQ replay (1.3.50)
+
+The existing Audio NR2 and Neural Voice NR checkboxes now control both Live and the selected Radio's IQ replay, including playback with RF stopped. Neural clarity switches retain their accepted values and defaults. RAW bypasses both; neural also bypasses CW/WFM. Replay has independent noise estimates, neural caches and level recovery, so historical audio cannot contaminate live effects, plugins, Recorder or audio rewind history. Seeking starts fresh effect state; switching reducers or clarity settings does not seek or rebuild the demodulator. See [IQ-REPLAY.md](IQ-REPLAY.md) for routing, buffering and CPU-display details.
+
 ## Audio chain recovery (1.3.30)
 
 Oz reported that Audio NR2 Radio made no audible difference. A four-module File receiver reproduced a checked but disconnected reducer: USB initially processed with a positive NR2 CPU reading; RAW followed by USB left CPU idle and Scaling frozen. Toggling the checkbox did not restore processing. Radio disables every AF block in RAW, but its return path only restores built-in blocks. This reproduces the symptom without establishing Oz's exact preceding mode sequence.

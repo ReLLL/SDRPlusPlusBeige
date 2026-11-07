@@ -20,6 +20,7 @@
 #include <gui/spectrum_defaults.h>
 #include <http_debug_server.h>
 #include <audio/rewind.h>
+#include <recording/recording.h>
 #include <iq_replay/replay.h>
 #include <thread>
 #include <mutex>
@@ -929,6 +930,7 @@ int sdrpp_main(int argc, char* argv[]) {
 
     backend::renderLoop();
 
+    beige::recording::shutdown();
     beige::iqreplay::live();
     gui::mainWindow.end();
 

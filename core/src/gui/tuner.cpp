@@ -1,12 +1,14 @@
 #include <signal_path/signal_path.h>
 #include <gui/gui.h>
 #include <gui/tuner.h>
+#include <recording/recording.h>
 #include <string>
 
 namespace tuner {
 
 
     void centerTuning(std::string vfoName, double freq) {
+        if (!beige::recording::allow(beige::recording::Change::Spectrum)) return;
         if (vfoName != "") {
             if (gui::waterfall.vfos.find(vfoName) == gui::waterfall.vfos.end()) { return; }
             sigpath::vfoManager.setOffset(vfoName, 0);
@@ -21,6 +23,7 @@ namespace tuner {
     }
 
     void normalTuning(std::string vfoName, double freq) {
+        if (!beige::recording::allow(beige::recording::Change::Frequency, vfoName)) return;
         // If no VFO name is provided, use centerTuning instead
         if (vfoName == "") {
             centerTuning(vfoName, freq);
@@ -73,6 +76,7 @@ namespace tuner {
                 // VFO is within current view, just update the offset
                 sigpath::vfoManager.setCenterOffset(vfoName, newVFOPos);
             } else {
+                if (!beige::recording::allow(beige::recording::Change::Spectrum)) return;
                 // VFO would be outside current view, adjust view to include it
                 double newViewOffset = newVFOPos; // Center view on VFO
                 
@@ -90,6 +94,7 @@ namespace tuner {
         }
         
         // Case 2: Requested position would place VFO outside usable bandwidth
+        if (!beige::recording::allow(beige::recording::Change::Spectrum)) return;
         // We need to adjust by retuning the SDR
         
         // Calculate new SDR center frequency and VFO offset
@@ -143,6 +148,7 @@ namespace tuner {
     }    
 
     void iqTuning(double freq) {
+        if (!beige::recording::allow(beige::recording::Change::Spectrum)) return;
         gui::waterfall.setCenterFrequency(freq);
         gui::waterfall.centerFreqMoved = true;
         sigpath::sourceManager.tune(freq);

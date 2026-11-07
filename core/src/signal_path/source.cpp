@@ -5,6 +5,7 @@
 #include <core.h>
 #include <http_debug_server.h>
 #include <iq_replay/replay.h>
+#include <recording/recording.h>
 
 namespace {
     std::string currentSourceType;
@@ -82,6 +83,7 @@ std::vector<std::string> SourceManager::getSourceNames() {
 }
 
 void SourceManager::selectSource(std::string name) {
+    if (!beige::recording::allow(beige::recording::Change::Spectrum)) return;
     if (sources.find(name) == sources.end()) {
         flog::error("Tried to select non existent source: {0}", name);
         return;
@@ -127,6 +129,7 @@ void SourceManager::stop() {
 }
 
 void SourceManager::tune(double freq) {
+    if (freq != currentFreq && !beige::recording::allow(beige::recording::Change::Spectrum)) return;
     if (selectedHandler == NULL) {
         return;
     }
@@ -139,16 +142,19 @@ void SourceManager::tune(double freq) {
 }
 
 void SourceManager::setTuningOffset(double offset) {
+    if (offset != tuneOffset && !beige::recording::allow(beige::recording::Change::Spectrum)) return;
     tuneOffset = offset;
     tune(currentFreq);
 }
 
 void SourceManager::setTuningMode(TuningMode mode) {
+    if (mode != tuneMode && !beige::recording::allow(beige::recording::Change::Spectrum)) return;
     tuneMode = mode;
     tune(currentFreq);
 }
 
 void SourceManager::setPanadapterIF(double freq) {
+    if (freq != ifFreq && !beige::recording::allow(beige::recording::Change::Spectrum)) return;
     ifFreq = freq;
     tune(currentFreq);
 }

@@ -21,6 +21,8 @@
 #include "server.h"
 #include "file_source.h"
 #include "http_debug_server.h"
+#include "iq_wav_reader.h"
+#include <recording/recording.h>
 
 #define CONCAT(a, b) ((std::string(a) + b).c_str())
 
@@ -173,6 +175,8 @@ public:
     // Automation channel — invoked by debug HTTP server
     std::string handleDebugCommand(const std::string& cmd, const std::string& args) override {
         if (cmd == "set_filename" || cmd == "set_path") {
+            if (!beige::recording::allow(beige::recording::Change::Spectrum)) return "{\"error\":\"Stop recording before changing the IQ file\"}";
+            if (running) return "{\"error\":\"Stop reception before changing the IQ file\"}";
             config.acquire();
             config.conf["path"] = args;
             config.release(true);
@@ -289,7 +293,7 @@ private:
             return;
         }
         // Skip config sync when dialog is open (dialog will set path when done)
-        if (!_this->fileSelect.dialogOpen) {
+        if (!_this->running && !_this->fileSelect.dialogOpen) {
             config.acquire();
             std::string cfgPath = config.conf["path"];
             config.release();
@@ -298,7 +302,7 @@ private:
                 if (_this->fileSelect.pathIsValid()) {
                     if (_this->reader != NULL) {
                         _this->reader->close();
-                        delete _this->reader;
+                        _this->reader.reset();
                     }
                     try {
                         _this->openPathFromFileSelect();
@@ -310,11 +314,14 @@ private:
             }
         }
 
-        if (_this->fileSelect.render("##file_source_" + _this->name)) {
+        if (_this->running) ImGui::BeginDisabled();
+        const bool fileChanged = _this->fileSelect.render("##file_source_" + _this->name);
+        if (_this->running) ImGui::EndDisabled();
+        if (fileChanged && !_this->running) {
             if (_this->fileSelect.pathIsValid()) {
                 if (_this->reader != NULL) {
                     _this->reader->close();
-                    delete _this->reader;
+                    _this->reader.reset();
                 }
                 try {
                     _this->openPathFromFileSelect();
@@ -355,14 +362,17 @@ private:
 
 
     void openPath(const std::string& path) {
+        if (!beige::recording::allow(beige::recording::Change::Spectrum)) return;
         try {
             lastError = "";
-            reader = new wav::Reader(path);
+            if (running) throw std::runtime_error("Stop reception before opening another IQ file.");
+            auto next = std::make_unique<beige::IQWavReader>(path);
+            reader = std::move(next);
+            float32Mode = reader->float32();
             sampleRate = reader->getSampleRate();
             if (reader->getSampleRate() == 0) {
                 reader->close();
-                delete reader;
-                reader = NULL;
+                reader.reset();
                 throw std::runtime_error("Sample rate may not be zero");
             }
             core::setInputSampleRate(sampleRate);
@@ -393,19 +403,26 @@ private:
 
     long long streamStartTime = 0;
 
+    static void pace(std::chrono::steady_clock::time_point& next, int count, double rate) {
+        next += std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(count / rate));
+        const auto now = std::chrono::steady_clock::now();
+        if (next < now - std::chrono::milliseconds(100)) next = now;
+        std::this_thread::sleep_until(next);
+    }
+
     static void worker(void* ctx) {
         FileSourceModule* _this = (FileSourceModule*)ctx;
         double sampleRate = std::max(_this->reader->getSampleRate(), (uint32_t)1);
-        int blockSize = std::min((int)(sampleRate / 200.0f), (int)STREAM_BUFFER_SIZE);
+        int blockSize = std::max(1, std::min((int)(sampleRate / 200.0f), (int)STREAM_BUFFER_SIZE));
         int16_t* inBuf = new int16_t[blockSize * 2];
 
         long long samplesRead = 0;
         sigpath::iqFrontEnd.setCurrentStreamTime(_this->streamStartTime);
-        auto serverMode = core::args["server"].b();
-
-        auto ctm = currentTimeMillis();
+        auto next = std::chrono::steady_clock::now();
         while (true) {
-            _this->reader->readSamples(inBuf, blockSize * 2 * sizeof(int16_t));
+            if (!_this->reader->readSamples(inBuf, blockSize * 2 * sizeof(int16_t))) {
+                beige::recording::interrupt("Recording stopped because the source IQ file could not be read."); break;
+            }
             volk_16i_s32f_convert_32f((float*)_this->stream.writeBuf, inBuf, 32768.0f, blockSize * 2);
             if (!_this->stream.swap(blockSize)) { break; };
 
@@ -414,15 +431,7 @@ private:
                 long long currentTime = _this->streamStartTime + samplesRead * 1000 / sampleRate;
                 sigpath::iqFrontEnd.setCurrentStreamTime(currentTime);
             }
-            if (serverMode) {
-                auto blockLength = (1000 * blockSize) / sampleRate;
-                ctm += blockLength;
-                auto now = currentTimeMillis();
-                auto delay = ctm - now;
-                if (delay > 0) {
-                    usleep(delay * 1000);
-                }
-            }
+            pace(next, blockSize, sampleRate);
         }
 
         delete[] inBuf;
@@ -431,12 +440,14 @@ private:
     static void floatWorker(void* ctx) {
         FileSourceModule* _this = (FileSourceModule*)ctx;
         double sampleRate = std::max(_this->reader->getSampleRate(), (uint32_t)1);
-        int blockSize = std::min((int)(sampleRate / 200.0f), (int)STREAM_BUFFER_SIZE);
+        int blockSize = std::max(1, std::min((int)(sampleRate / 200.0f), (int)STREAM_BUFFER_SIZE));
         long long samplesRead = 0;
         sigpath::iqFrontEnd.setCurrentStreamTime(_this->streamStartTime);
-
+        auto next = std::chrono::steady_clock::now();
         while (true) {
-            _this->reader->readSamples(_this->stream.writeBuf, blockSize * sizeof(dsp::complex_t));
+            if (!_this->reader->readSamples(_this->stream.writeBuf, blockSize * sizeof(dsp::complex_t))) {
+                beige::recording::interrupt("Recording stopped because the source IQ file could not be read."); break;
+            }
             if (!_this->stream.swap(blockSize)) { break; };
 
             samplesRead += blockSize;
@@ -444,6 +455,7 @@ private:
                 long long currentTime = _this->streamStartTime + samplesRead * 1000 / sampleRate;
                 sigpath::iqFrontEnd.setCurrentStreamTime(currentTime);
             }
+            pace(next, blockSize, sampleRate);
         }
     }
 
@@ -498,7 +510,7 @@ private:
     dsp::stream<dsp::complex_t> stream;
     SourceManager::SourceHandler handler;
     EventHandler<std::string> onSourceSelectedHandler;
-    wav::Reader* reader = NULL;
+    std::unique_ptr<beige::IQWavReader> reader;
     bool running = false;
     bool enabled = true;
     float sampleRate = 1000000;

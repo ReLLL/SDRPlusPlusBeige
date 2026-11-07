@@ -18,6 +18,7 @@
 #include <gui/menus/display.h>
 #include <chrono>
 #include <iq_replay/ui.h>
+#include <recording/recording.h>
 
 #define MEASURE_LOCK_GUARD(mtx)                                       \
     auto t0 = currentTimeMillis();                                    \
@@ -428,6 +429,16 @@ namespace ImGui {
         }
 
         bool targetFound = false;
+        const bool recordingAudio = beige::recording::state().active && beige::recording::state().mode == beige::recording::Mode::Audio;
+        const bool navigation = ImGui::IsMouseDown(ImGuiMouseButton_Left) || mouseWheel
+            || ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || ImGui::IsKeyPressed(ImGuiKey_RightArrow)
+            || ImGui::IsKeyPressed(ImGuiKey_PageUp) || ImGui::IsKeyPressed(ImGuiKey_PageDown);
+        if (navigation && ((recordingAudio && (mouseInFFT || mouseInWaterfall || mouseInFreq))
+            || (mouseInFreq && beige::recording::active()))) {
+            beige::recording::allow(recordingAudio ? beige::recording::Change::Position : beige::recording::Change::Spectrum);
+            freqScaleSelect = vfoSelect = vfoBorderSelect = false;
+            return;
+        }
 
         // If the mouse was clicked anywhere in the waterfall, check if the resize was clicked
         if (mouseInFFTResize) {
@@ -1097,7 +1108,8 @@ namespace ImGui {
         window->DrawList->AddRect(widgetPos, widgetEndPos, IM_COL32(50, 50, 50, 255), 0.0, 0, style::uiScale);
         window->DrawList->AddLine(ImVec2(widgetPos.x, freqAreaMax.y), ImVec2(widgetPos.x + widgetSize.x, freqAreaMax.y), IM_COL32(50, 50, 50, 255), style::uiScale);
 
-        if (!gui::mainWindow.lockWaterfallControls && ImGui::GetTopMostPopupModal() == NULL) {
+        if (!gui::mainWindow.lockWaterfallControls && ImGui::GetTopMostPopupModal() == NULL
+            && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
             inputHandled = false;
             InputHandlerArgs args;
             args.fftRectMin = fftAreaMin;
@@ -1171,6 +1183,13 @@ namespace ImGui {
     void WaterFall::pushFFT() {
         if (rawFFTs == NULL) { return; }
         MEASURE_LOCK_GUARD(latestFFTMtx);
+        // Acquisition may precede the first usable layout (or a tiny/minimized
+        // window). getFFTBuffer() holds buf_mtx until this release path.
+        if (!latestFFT || dataWidth <= 0 || rawFFTSize <= 0 || !std::isfinite(wholeBandwidth)
+            || wholeBandwidth <= 0 || (waterfallVisible && waterfallHeight <= 0)) {
+            buf_mtx.unlock();
+            return;
+        }
 
         double offsetRatio = viewOffset / (wholeBandwidth / 2.0);
         int drawDataSize = (viewBandwidth / wholeBandwidth) * rawFFTSize;
@@ -1323,6 +1342,7 @@ namespace ImGui {
     }
 
     void WaterFall::setCenterFrequency(double freq) {
+        if (freq != centerFreq && !beige::recording::allow(beige::recording::Change::Spectrum)) return;
         MEASURE_LOCK_GUARD(buf_mtx);
         if (freq != centerFreq) { clearSpectrumHistory(); }
         centerFreq = freq;
@@ -1364,6 +1384,7 @@ namespace ImGui {
     }
 
     void WaterFall::setViewBandwidth(double bandWidth) {
+        if (bandWidth != viewBandwidth && !beige::recording::allow(beige::recording::Change::Spectrum)) return;
         MEASURE_LOCK_GUARD(buf_mtx);
         if (bandWidth == viewBandwidth) {
             return;
@@ -1390,6 +1411,7 @@ namespace ImGui {
     }
 
     void WaterFall::setViewOffset(double offset) {
+        if (offset != viewOffset && !beige::recording::allow(beige::recording::Change::Spectrum)) return;
         MEASURE_LOCK_GUARD(buf_mtx);
         if (offset == viewOffset) {
             return;
@@ -1566,6 +1588,7 @@ namespace ImGui {
     }
 
     void WaterfallVFO::setOffset(double offset) {
+        if (offset != generalOffset && !beige::recording::allowVFO(this)) return;
         generalOffset = offset;
         if (reference == REF_CENTER) {
             centerOffset = offset;
@@ -1589,6 +1612,7 @@ namespace ImGui {
     }
 
     void WaterfallVFO::setCenterOffset(double offset) {
+        if (offset != centerOffset && !beige::recording::allowVFO(this)) return;
         if (reference == REF_CENTER) {
             generalOffset = offset;
         }

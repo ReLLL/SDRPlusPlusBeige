@@ -1,6 +1,7 @@
 #include <signal_path/vfo_manager.h>
 #include <signal_path/signal_path.h>
 #include <gui/gui.h>
+#include <recording/recording.h>
 
 VFOManager::VFO::VFO(std::string name, int reference, double offset, double bandwidth, double sampleRate, double minBandwidth, double maxBandwidth, bool bandwidthLocked) {
     this->name = name;
@@ -28,6 +29,7 @@ VFOManager::VFO::~VFO() {
 }
 
 void VFOManager::VFO::setOffset(double offset) {
+    if (offset != wtfVFO->generalOffset && !beige::recording::allowVFO(wtfVFO)) return;
     wtfVFO->setOffset(offset);
     dspVFO->setOffset(wtfVFO->centerOffset);
 }
@@ -37,6 +39,7 @@ double VFOManager::VFO::getOffset() {
 }
 
 void VFOManager::VFO::setCenterOffset(double offset) {
+    if (offset != wtfVFO->centerOffset && !beige::recording::allowVFO(wtfVFO)) return;
     wtfVFO->setCenterOffset(offset);
     dspVFO->setOffset(offset);
 }

@@ -24,6 +24,7 @@ namespace displaymenu {
     extern bool showFFT;
     extern bool showFFTShadows;
     extern bool showMicHistogram;
+    extern bool colorSidebarHeaders;
 
     // Handler for center frequency changes
     extern EventHandler<double> centerFreqChangedHandler;

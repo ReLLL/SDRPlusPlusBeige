@@ -1,5 +1,6 @@
 #include "rewind.h"
 #include <iq_replay/replay.h>
+#include <recording/recording.h>
 #include <imgui.h>
 #include <gui/style.h>
 #include <algorithm>
@@ -10,7 +11,7 @@ void tip(const char* text) { if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s",
 }
 
 float barHeight() {
-    const bool split = ImGui::GetContentRegionAvail().x < 700 * style::uiScale;
+    const bool split = ImGui::GetContentRegionAvail().x < 900 * style::uiScale;
     return ImGui::GetFrameHeight() + ImGui::GetTextLineHeightWithSpacing() + 12 * style::uiScale
         + (split ? ImGui::GetFrameHeight() + 3 * style::uiScale : 0);
 }
@@ -21,13 +22,15 @@ void draw(const std::string& streamName, bool receiving) {
     const auto s = state();
     const auto e = exportState();
     const float width = ImGui::GetContentRegionAvail().x;
-    const bool split = width < 700 * style::uiScale;
-    const bool roomy = width > 850 * style::uiScale;
+    const bool split = width < 900 * style::uiScale;
+    const bool roomy = width > 1080 * style::uiScale;
     ImGui::PushID("beige_audio_rewind");
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6 * style::uiScale, 3 * style::uiScale));
     bool on = enabled();
     if (ImGui::Checkbox("Rewind", &on)) enable(on);
     tip("Keep the selected receiver's last 60 seconds of audio in memory.\nTurning this off clears the history and returns to live audio.");
+    ImGui::SameLine();
+    recording::drawButton(streamName);
     ImGui::SameLine();
     const bool hasAudio = on && s.available > .05;
     if (!hasAudio) ImGui::BeginDisabled();
@@ -97,6 +100,17 @@ void draw(const std::string& streamName, bool receiving) {
         ImGui::SameLine(); if (ImGui::SmallButton("Show")) reveal();
 #endif
         tip(e.path.c_str());
+    }
+    const auto recordingState = recording::state();
+    if (recordingState.active) {
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(1, .48f, .40f, 1), "| REC %s %02d:%02d", recordingState.mode == recording::Mode::Audio ? "audio" : "IQ",
+            recordingState.rate ? int(recordingState.frames / recordingState.rate / 60) : 0,
+            recordingState.rate ? int(recordingState.frames / recordingState.rate % 60) : 0);
+    } else if (!recordingState.path.empty() && !recordingState.finishing && recordingState.error.empty()) {
+        ImGui::SameLine(); ImGui::TextDisabled("| Recorded %.1fs", recordingState.rate ? double(recordingState.frames) / recordingState.rate : 0);
+        ImGui::SameLine(); if (ImGui::SmallButton("Show recording")) recording::reveal();
+        tip(recordingState.path.c_str());
     }
     ImGui::PopStyleVar();
     ImGui::PopID();

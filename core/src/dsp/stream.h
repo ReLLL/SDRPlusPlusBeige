@@ -44,7 +44,7 @@ namespace dsp {
         int nReaders = 0;
 
         stream() {
-            static int streamCount = 0;
+            static std::atomic<int> streamCount{0};
             int sc = streamCount++;
             snprintf((char*)originBuf, sizeof(originBuf), "stream %d", sc);
             this->origin = &originBuf[0];

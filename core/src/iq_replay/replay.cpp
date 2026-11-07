@@ -2,6 +2,7 @@
 #include "framer.h"
 #include "retention.h"
 #include <audio/rewind.h>
+#include <recording/recording.h>
 #include <core.h>
 #include <signal_path/signal_path.h>
 #include <gui/gui.h>
@@ -57,7 +58,7 @@ void initialize() {
             {"queued_bytes", b.queuedBytes}, {"error", b.error}, {"notice", s.error}}.dump();
     }, nullptr, Type::String);
     registerEndpoint("/iq-replay/live", [] { return state().replaying ? "false" : "true"; },
-        [](const std::string& value) { if (value == "true") { live(); rewind::current(); } }, Type::Bool);
+        [](const std::string& value) { if (value == "true") rewind::live(); }, Type::Bool);
     registerEndpoint("/iq-replay/seek", [] { return "receiver, epoch, sample, frequency"; },
         [](const std::string& value) {
             try {
@@ -96,6 +97,7 @@ State state() {
     return result;
 }
 void live() {
+    if (state().replaying) recording::audioChanged(nullptr, "Audio recording stopped because IQ replay ended.");
     std::string old;
     {
         std::lock_guard<std::mutex> lock(control);
@@ -107,6 +109,7 @@ void live() {
 void enable(bool value) {
     initialize();
     if (enabled() == value) return;
+    if (!recording::allow(recording::Change::Position)) return;
     live(); feature = value; reconfigure = true;
     if (value) { std::lock_guard<std::mutex> lock(control); transport.error.clear(); }
     core::configManager.acquire(); core::configManager.conf["waterfallReplay"] = value; core::configManager.release(true);
@@ -185,6 +188,7 @@ void tick() {
     } else endedAt = {};
 }
 bool seek(const std::string& name, const Stamp& at, double frequency) {
+    if (!recording::allow(recording::Change::Position)) return false;
     auto it = radios.find(name);
     if (it == radios.end()) { notice("Select a Radio receiver to replay waterfall IQ."); return false; }
     const auto stream = sigpath::sinkManager.streams.find(name);
@@ -204,6 +208,7 @@ bool seek(const std::string& name, const Stamp& at, double frequency) {
     rewind::current(name); it->second.update(); return true;
 }
 bool tune(double frequency) {
+    if (!recording::allow(recording::Change::Frequency)) return false;
     const auto s = state();
     const auto it = radios.find(s.receiver);
     if (!s.replaying || it == radios.end()) return false;
@@ -216,6 +221,7 @@ bool tune(double frequency) {
     return true;
 }
 bool shiftTime(double seconds) {
+    if (!recording::allow(recording::Change::Position)) return false;
     const auto s = state();
     if (!std::isfinite(seconds) || seconds == 0) return false;
     const auto& receiver = gui::waterfall.selectedVFO;

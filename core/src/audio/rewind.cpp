@@ -4,6 +4,7 @@
 #include <core.h>
 #include <http_debug_server.h>
 #include <iq_replay/replay.h>
+#include <recording/recording.h>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -70,6 +71,8 @@ private:
             out.writeBuf[i].r = fadeStart.r * (1 - mix) + out.writeBuf[i].r * mix;
         }
         if (count) last = out.writeBuf[count - 1];
+        if (history->state().paused) recording::audioChanged(key, "Audio recording stopped at the end of audio history.");
+        else recording::captureAudio(key, out.writeBuf, size_t(count), sampleRate);
     }
     bool wasIQ = false;
     int fadeRemaining = 0;
@@ -162,6 +165,7 @@ dsp::stream<dsp::stereo_t>* connect(void* key, dsp::stream<dsp::stereo_t>* input
 void start(void* key) { auto it = captures.find(key); if (it != captures.end()) it->second->start(); }
 void stop(void* key) { auto it = captures.find(key); if (it != captures.end()) it->second->stop(); }
 void remove(void* key) {
+    recording::audioChanged(key, "Recording stopped because the recorded audio receiver was removed.");
     auto it = captures.find(key);
     if (it == captures.end()) return;
     if (selected == it->second.get()) { playbackKey = nullptr; selected = nullptr; selectedName.clear(); }
@@ -170,12 +174,14 @@ void remove(void* key) {
 void setRate(void* key, int rate) {
     auto it = captures.find(key);
     if (it == captures.end() || it->second->sampleRate == rate) return;
+    recording::audioChanged(key, "Recording stopped because the audio sample rate changed.");
     it->second->sampleRate = rate;
     if (selected == it->second.get()) selected->history->configure(featureEnabled && selected->audioMode ? rate : 0);
 }
 void setReceiving(bool value) { receiving = value; }
 bool playbackActive(void* key) { return key && (playbackKey.load(std::memory_order_relaxed) == key || iqreplay::listeningActive(key)); }
 void select(const std::string& name) {
+    if (selectedName != name && !recording::allow(recording::Change::Receiver)) return;
     initialize();
     auto stream = sigpath::sinkManager.streams.find(name);
     auto it = stream == sigpath::sinkManager.streams.end() ? captures.end() : captures.find(stream->second);
@@ -201,8 +207,8 @@ void select(const std::string& name) {
     }
 }
 State state() { return selected ? selected->history->state() : State{}; }
-void seek(double seconds) { if (selected) selected->history->seek(seconds); }
-void pause(bool value) { if (selected) selected->history->setPaused(value); }
+void seek(double seconds) { if (recording::allow(recording::Change::Position) && selected) selected->history->seek(seconds); }
+void pause(bool value) { if (recording::allow(recording::Change::Position) && selected) selected->history->setPaused(value); }
 void current() { if (selected) selected->history->goLive(); }
 void current(const std::string& receiver) {
     const auto stream = sigpath::sinkManager.streams.find(receiver);
@@ -210,10 +216,11 @@ void current(const std::string& receiver) {
     const auto it = captures.find(stream->second);
     if (it != captures.end()) it->second->history->goLive();
 }
-void live() { iqreplay::live(); current(); }
+void live() { if (!recording::allow(recording::Change::Position)) return; iqreplay::live(); current(); }
 bool enabled() { return featureEnabled; }
 void enable(bool value) {
     if (featureEnabled == value) return;
+    if (!recording::allow(recording::Change::Position)) return;
     featureEnabled = value;
     playbackKey = nullptr;
     if (selected) selected->history->configure(value && selected->audioMode ? selected->sampleRate : 0);

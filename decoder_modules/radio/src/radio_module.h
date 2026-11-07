@@ -24,6 +24,7 @@
 #include "radio_module_interface.h"
 #include "bandwidth_lock.h"
 #include "iq_replay_radio.h"
+#include <recording/recording.h>
 #include <iq_replay/ui.h>
 
 extern ConfigManager config;
@@ -497,6 +498,7 @@ public:
     }
 
     bool selectDemodByID(DemodID id) override {
+        if (id != selectedDemodID && !beige::recording::allow(beige::recording::Change::AudioFormat, name)) return false;
         auto startTime = std::chrono::high_resolution_clock::now();
         demod::Demodulator* demod = instantiateDemod(id);
         if (!demod) {
@@ -554,6 +556,7 @@ private:
         ImGui::EndGroup();
 
         beige::iqreplay::drawSetting();
+        const float previousBandwidth = _this->bandwidth;
         if (!_this->bandwidthLocked) {
             if (bandwidthLockButton(("##spectrum_bandwidth_lock_" + _this->name).c_str(), _this->spectrumBandwidthLocked)) {
                 _this->spectrumBandwidthLocked = !_this->spectrumBandwidthLocked;
@@ -568,6 +571,7 @@ private:
             const ImVec2 width = ImGui::CalcTextSize("123456    +    -    ");
             ImGui::SetNextItemWidth(width.x);
             if (ImGui::InputFloat(("##_radio_bw_" + _this->name).c_str(), &_this->bandwidth, 1, 100, "%.0f")) {
+                if (!beige::recording::allow(beige::recording::Change::AudioFormat, _this->name)) _this->bandwidth = previousBandwidth;
                 _this->bandwidth = std::clamp<float>(_this->bandwidth, _this->minBandwidth, _this->maxBandwidth);
                 _this->setBandwidth(_this->bandwidth);
             }
@@ -584,6 +588,7 @@ private:
             ImGui::SameLine();
             ImGui::SetNextItemWidth(menuWidth - ImGui::GetCursorPosX());
             if (ImGui::SliderFloat(("##_radio_bw_slider_" + _this->name).c_str(), &_this->bandwidth, 50, limit, "")) {
+                if (!beige::recording::allow(beige::recording::Change::AudioFormat, _this->name)) _this->bandwidth = previousBandwidth;
                 _this->bandwidth = std::clamp<float>(_this->bandwidth, _this->minBandwidth, _this->maxBandwidth);
                 _this->setBandwidth(_this->bandwidth);
             }
@@ -908,6 +913,7 @@ private:
 
 
     void setBandwidth(double bw) {
+        if (bw != bandwidth && !beige::recording::allow(beige::recording::Change::AudioFormat, name)) return;
         bw = std::clamp<double>(bw, minBandwidth, maxBandwidth);
         bandwidth = bw;
         if (!selectedDemod) { return; }

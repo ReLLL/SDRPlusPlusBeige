@@ -7,6 +7,7 @@
 #include <ctm.h>
 #include "signal_path/signal_path.h"
 #include <iq_replay/replay.h>
+#include <recording/recording.h>
 
 IQFrontEnd::~IQFrontEnd() {
     if (!_init) { return; }
@@ -84,12 +85,14 @@ void IQFrontEnd::init(dsp::stream<dsp::complex_t>* in, double sampleRate, bool b
 }
 
 void IQFrontEnd::setInput(dsp::stream<dsp::complex_t>* in) {
+    beige::recording::interrupt("Recording stopped because the source changed.");
     beige::iqreplay::invalidate();
     this->_currentStreamTime = 0;
     inBuf.setInput(in);
 }
 
 void IQFrontEnd::setSampleRate(double sampleRate) {
+    if (sampleRate != _sampleRate) beige::recording::interrupt("Recording stopped because the source sample rate changed.");
     beige::iqreplay::invalidate();
     // Temp stop the necessary blocks
     dcBlock.tempStop();
@@ -125,6 +128,7 @@ void IQFrontEnd::setBuffering(bool enabled) {
 }
 
 void IQFrontEnd::setDecimation(int ratio) {
+    if (ratio != _decimRatio && !beige::recording::allow(beige::recording::Change::Spectrum)) return;
     // Temp stop the decimator
     decim.tempStop();
 

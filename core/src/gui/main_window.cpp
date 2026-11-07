@@ -34,7 +34,9 @@
 #include <gui/colormaps.h>
 #include <gui/widgets/snr_meter.h>
 #include <gui/widgets/ham_band_toolbar.h>
+#include <gui/widgets/section_colors.h>
 #include <audio/rewind.h>
+#include <recording/recording.h>
 #include <iq_replay/replay.h>
 #include <iq_replay/ui.h>
 #include <iq_replay/navigation.h>
@@ -287,6 +289,13 @@ void MainWindow::vfoAddedHandler(VFOManager::VFO* vfo, void* ctx) {
 }
 
 void MainWindow::preDraw(ImGui::WaterfallVFO** vfo) {
+    beige::recording::tick();
+    const auto recording = beige::recording::state();
+    if (recording.active && recording.mode == beige::recording::Mode::Audio && gui::waterfall.selectedVFO != recording.receiver) {
+        beige::recording::allow(beige::recording::Change::Receiver);
+        gui::waterfall.selectedVFO = recording.receiver;
+        gui::waterfall.selectedVFOChanged = false;
+    }
     beige::iqreplay::tick();
     const auto iqNotice = beige::iqreplay::takeNotice();
     if (!iqNotice.empty()) ImGui::InsertNotification({ImGuiToastType_Warning, 10000, "%s", iqNotice.c_str()});
@@ -373,6 +382,8 @@ void MainWindow::preDraw(ImGui::WaterfallVFO** vfo) {
         gui::freqSelect.setFrequency(gui::waterfall.getCenterFrequency() + (*vfo ? (*vfo)->generalOffset : 0));
     if (showingReplay || replayFrequencyShown) gui::freqSelect.frequencyChanged = false;
     replayFrequencyShown = showingReplay;
+    if (beige::recording::state().active && beige::recording::state().mode == beige::recording::Mode::Audio)
+        gui::freqSelect.setFrequency(shown.value_or(gui::waterfall.getCenterFrequency() + (*vfo ? (*vfo)->generalOffset : 0)));
 }
 
 void MainWindow::drawUpperLine(ImGui::WaterfallVFO* vfo) {
@@ -572,6 +583,7 @@ void MainWindow::draw() {
     ImGui::WaterfallVFO* vfo;
     this->preDraw(&vfo);
     ImGui::Begin("Main", NULL, WINDOW_FLAGS);
+    beige::recording::drawDialog();
     ImVec4 textCol = ImGui::GetStyleColorVec4(ImGuiCol_Text);
     // To Bar
     // ImGui::BeginChild("TopBarChild", ImVec2(0, 49.0f * style::uiScale), false, ImGuiWindowFlags_HorizontalScrollbar);
@@ -835,10 +847,14 @@ void MainWindow::draw() {
     ImGui::SetCursorPosX((ImGui::GetWindowSize().x / 2.0) - wfSliderSize.x / 2);
 
     if (ImGui::VSliderFloat("##_7_", wfSliderSize, &bw, 1.0, 0.0, "")) {
+        if (!beige::recording::allow(beige::recording::Change::Spectrum)) {
+            bw = core::configManager.conf["zoomBw"]; updateWaterfallZoomBandwidth(bw);
+        } else {
         core::configManager.acquire();
         core::configManager.conf["zoomBw"] = bw;
         core::configManager.release(true);
         updateWaterfallZoomBandwidth(bw);
+        }
     }
 
 
@@ -969,6 +985,9 @@ void MainWindow::setPlayState(bool _playing) {
         onPlayStateChange.emit(true);
     }
     else {
+        if (beige::recording::state().mode == beige::recording::Mode::Spectrum
+            || (!beige::iqreplay::state().replaying && beige::rewind::state().live))
+            beige::recording::interrupt("Recording stopped because reception ended.");
         playing = false;
         onPlayStateChange.emit(false);
         sigpath::sourceManager.stop();
@@ -1163,7 +1182,8 @@ void MainWindow::updateWaterfallZoomBandwidth(float bw) {
 }
 
 void MainWindow::handleWaterfallInput(ImGui::WaterfallVFO* vfo) {
-    if (!lockWaterfallControls && ImGui::GetTopMostPopupModal() == NULL) {
+    if (!lockWaterfallControls && ImGui::GetTopMostPopupModal() == NULL
+        && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
         const auto replay = beige::iqreplay::state();
         const bool selectedReplay = replay.replaying && replay.receiver == gui::waterfall.selectedVFO;
         const double displayedFrequency = beige::iqreplay::shownFrequency(&gui::waterfall, gui::waterfall.selectedVFO)
@@ -1330,7 +1350,8 @@ void MainWindow::removeBottomWindow(std::string name) {
 }
 
 void MainWindow::drawDebugMenu() {
-    if (ImGui::CollapsingHeader("Debug")) {
+    static const auto colors = beige::sectioncolors::fromHash(beige::sectioncolors::hash("Debug"));
+    if (beige::sectioncolors::header("Debug", colors, displaymenu::colorSidebarHeaders)) {
         float deltaTimeSec = ImGui::GetIO().DeltaTime;
         ImGui::Text("Frame time: %.3f ms/frame", deltaTimeSec * 1000.0f);
         ImGui::Text("Draw time: imgui:%lld glwf:%lld us busy=%d%%", lastDrawTime, lastDrawTimeBackend, (int)((double)(lastDrawTime + lastDrawTimeBackend) * 100.0 / (deltaTimeSec * 1e6)));

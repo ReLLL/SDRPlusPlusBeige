@@ -2,6 +2,7 @@
 #include "rows.h"
 #include "navigation.h"
 #include <audio/rewind.h>
+#include <recording/recording.h>
 #include <gui/style.h>
 #include <gui/gui.h>
 #include <algorithm>
@@ -54,6 +55,12 @@ bool handleInput(void* owner, ImVec2 min, ImVec2 max, ImVec2 spectrumMin, ImVec2
     const auto p = ImGui::GetMousePos();
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) map.seekingGesture = map.tuningGesture = false;
     const bool hovered = inside(p, min, max) && ImGui::IsWindowHovered();
+    if (recording::state().active && recording::state().mode == recording::Mode::Audio) {
+        map.pending.cancel();
+        if ((hovered || inside(p, spectrumMin, spectrumMax)) && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            recording::allow(recording::Change::Position); return true;
+        }
+    }
     if (!allowGestures) { map.pending.cancel(); return false; }
     if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
         ImGui::OpenPopup("beige_waterfall_context"); return true;
